@@ -1,0 +1,57 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #f4efe5;
+  --panel: rgba(255, 252, 245, 0.82);
+  --panel-strong: #fffaf0;
+  --text: #182433;
+  --muted: #576372;
+  --line: rgba(24, 36, 51, 0.12);
+  --accent: #0f766e;
+  --accent-strong: #0b4f4a;
+  --danger: #b45309;
+  --danger-soft: #fff4dc;
+  --font-display:
+    "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, Georgia,
+    serif;
+  --font-body:
+    "Avenir Next", "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-mono:
+    "SFMono-Regular", "JetBrains Mono", "Menlo", "Consolas", "Liberation Mono",
+    monospace;
+}
+
+html {
+  background:
+    radial-gradient(circle at top left, rgba(15, 118, 110, 0.14), transparent 32%),
+    radial-gradient(circle at top right, rgba(180, 83, 9, 0.12), transparent 28%),
+    linear-gradient(180deg, #f7f1e6 0%, #f0e8db 100%);
+  color: var(--text);
+  font-family: var(--font-body);
+}
+
+body {
+  min-height: 100vh;
+  margin: 0;
+  background-image:
+    linear-gradient(rgba(24, 36, 51, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(24, 36, 51, 0.03) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+a {
+  color: inherit;
+}
+
+.page-shell {
+  position: relative;
+}
+
+.page-shell::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at center, transparent 0%, rgba(244, 239, 229, 0.32) 70%, rgba(244, 239, 229, 0.7) 100%);
+}

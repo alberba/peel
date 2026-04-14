@@ -1,0 +1,95 @@
+---
+import MainLayout from "../layouts/MainLayout.astro";
+import UrlAnalyzerForm from "../components/UrlAnalyzerForm.astro";
+import { isOAuthConfigured } from "../lib/server/env";
+import { getViewerSession } from "../lib/server/session";
+
+const session = getViewerSession(Astro.cookies);
+const oauthReady = isOAuthConfigured();
+const error = Astro.url.searchParams.get("error");
+const info = Astro.url.searchParams.get("info");
+const nextPath = Astro.url.searchParams.get("next")?.startsWith("/") ? (Astro.url.searchParams.get("next") as string) : "/";
+---
+
+<MainLayout title="Peel">
+  <main class="mx-auto flex min-h-screen w-full max-w-6xl flex-col px-6 py-10 lg:px-10">
+    <header class="mb-10 flex items-center justify-between gap-4">
+      <a href="/" class="font-[var(--font-display)] text-xl tracking-[0.08em] uppercase">Peel</a>
+
+      <div class="flex items-center gap-3 text-sm">
+        {
+          session ? (
+            <>
+              <span class="rounded-full border border-[var(--line)] bg-white/70 px-4 py-2">
+                Signed in as <strong>{session.login ?? "GitHub user"}</strong>
+              </span>
+              <a class="rounded-full border border-[var(--line)] px-4 py-2 hover:bg-white/70" href="/api/auth/logout">
+                Log out
+              </a>
+            </>
+          ) : oauthReady ? (
+            <a
+              class="rounded-full border border-[var(--line)] bg-white/70 px-4 py-2 hover:bg-white"
+              href={`/api/auth/login?next=${encodeURIComponent(nextPath)}`}
+            >
+              Connect GitHub
+            </a>
+          ) : (
+            <span class="rounded-full border border-[var(--line)] bg-[var(--danger-soft)] px-4 py-2 text-[var(--danger)]">
+              OAuth not configured
+            </span>
+          )
+        }
+      </div>
+    </header>
+
+    <section class="grid flex-1 gap-8 lg:grid-cols-[1.3fr_0.7fr] lg:items-start">
+      <div class="space-y-6">
+        <span class="inline-flex rounded-full border border-[var(--line)] bg-white/70 px-4 py-2 text-xs font-semibold tracking-[0.18em] text-[var(--muted)] uppercase">
+          Release clarity for GitHub PRs
+        </span>
+        <div class="max-w-3xl space-y-5">
+          <h1 class="font-[var(--font-display)] text-5xl leading-none sm:text-6xl">
+            See which source PRs are actually riding inside a release PR.
+          </h1>
+          <p class="max-w-2xl text-lg leading-8 text-[var(--muted)]">
+            Paste a GitHub Pull Request URL and the app will inspect the commits, trace each one back to likely source PRs,
+            and separate matched groups from orphaned or ambiguous commits.
+          </p>
+        </div>
+
+        {
+          error ? (
+            <div class="rounded-[1.5rem] border border-[var(--danger)]/30 bg-[var(--danger-soft)] px-5 py-4 text-sm text-[var(--danger)]">
+              {error}
+            </div>
+          ) : null
+        }
+
+        {
+          info ? (
+            <div class="rounded-[1.5rem] border border-[var(--line)] bg-white/80 px-5 py-4 text-sm text-[var(--muted)]">
+              {info}
+            </div>
+          ) : null
+        }
+
+        <UrlAnalyzerForm />
+      </div>
+
+      <aside class="space-y-4 rounded-[2rem] border border-[var(--line)] bg-[var(--panel)] p-6 shadow-[0_25px_70px_rgba(24,36,51,0.08)] backdrop-blur">
+        <h2 class="font-[var(--font-display)] text-2xl">What this MVP does</h2>
+        <ul class="space-y-3 text-sm leading-7 text-[var(--muted)]">
+          <li>Accepts a GitHub PR URL or canonical path.</li>
+          <li>Loads base/head and the commits included in the PR.</li>
+          <li>Queries GitHub for PRs associated with each commit.</li>
+          <li>Groups commits by likely source PR using branch and merge-date heuristics.</li>
+          <li>Calls out ambiguous or orphaned commits instead of hiding them.</li>
+        </ul>
+        <div class="rounded-[1.5rem] border border-[var(--line)] bg-white/70 p-4 text-sm text-[var(--muted)]">
+          Private repositories require GitHub OAuth and only work if the signed-in user already has access to the repo.
+        </div>
+      </aside>
+    </section>
+  </main>
+</MainLayout>

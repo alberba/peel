@@ -1,0 +1,319 @@
+---
+import { z } from "zod";
+
+import MainLayout from "../../../../layouts/MainLayout.astro";
+import { analyzePullRequest } from "../../../../lib/server/pr-analysis";
+import { getViewerSession } from "../../../../lib/server/session";
+import { GitHubApiError } from "../../../../lib/server/github-api";
+
+export const prerender = false;
+
+const paramsSchema = z.object({
+  owner: z.string().min(1),
+  repo: z.string().min(1),
+  number: z.coerce.number().int().positive(),
+});
+
+const session = getViewerSession(Astro.cookies);
+const parsedParams = paramsSchema.parse(Astro.params);
+
+let analysis = null;
+let errorMessage: string | null = null;
+let errorStatus: number | null = null;
+
+try {
+  analysis = await analyzePullRequest(
+    {
+      owner: parsedParams.owner,
+      repo: parsedParams.repo,
+      pullNumber: parsedParams.number,
+    },
+    session ?? undefined,
+  );
+} catch (caught) {
+  if (caught instanceof GitHubApiError) {
+    errorMessage = caught.message;
+    errorStatus = caught.status;
+  } else if (caught instanceof Error) {
+    errorMessage = caught.message;
+  } else {
+    errorMessage = "Unexpected error while generating the pull request analysis.";
+  }
+}
+
+const currentPath = Astro.url.pathname;
+const loginUrl = `/api/auth/login?next=${encodeURIComponent(currentPath)}`;
+const title = analysis
+  ? `${analysis.analyzedPr.owner}/${analysis.analyzedPr.repo}#${analysis.analyzedPr.number} · Peel`
+  : `${parsedParams.owner}/${parsedParams.repo}#${parsedParams.number} · Peel`;
+---
+
+<MainLayout title={title}>
+  <main class="mx-auto w-full max-w-6xl px-6 py-10 lg:px-10">
+    <header class="mb-8 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+      <div>
+        <a href="/" class="text-sm font-semibold tracking-[0.18em] text-[var(--muted)] uppercase">Peel</a>
+        <h1 class="mt-2 font-[var(--font-display)] text-4xl leading-tight">
+          {parsedParams.owner}/{parsedParams.repo} <span class="text-[var(--muted)]">PR #{parsedParams.number}</span>
+        </h1>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-3 text-sm">
+        {
+          session ? (
+            <>
+              <span class="rounded-full border border-[var(--line)] bg-white/70 px-4 py-2">
+                {session.login ?? "GitHub user"}
+              </span>
+              <a class="rounded-full border border-[var(--line)] px-4 py-2 hover:bg-white/70" href="/api/auth/logout">
+                Log out
+              </a>
+            </>
+          ) : (
+            <a class="rounded-full border border-[var(--line)] bg-white/70 px-4 py-2 hover:bg-white" href={loginUrl}>
+              Connect GitHub for private repos
+            </a>
+          )
+        }
+      </div>
+    </header>
+
+    {
+      errorMessage ? (
+        <section class="rounded-[2rem] border border-[var(--danger)]/30 bg-[var(--danger-soft)] p-6 text-[var(--danger)] shadow-[0_25px_70px_rgba(24,36,51,0.08)]">
+          <h2 class="font-[var(--font-display)] text-2xl">Analysis unavailable</h2>
+          <p class="mt-3 text-sm leading-7">{errorMessage}</p>
+          {
+            errorStatus === 403 || errorStatus === 404 ? (
+              <p class="mt-3 text-sm leading-7">
+                If this is a private repository, sign in with GitHub using an account that can access the repository and
+                then retry the same URL.
+              </p>
+            ) : null
+          }
+        </section>
+      ) : analysis ? (
+        <div class="space-y-8">
+          <section class="rounded-[2rem] border border-[var(--line)] bg-[var(--panel)] p-6 shadow-[0_30px_80px_rgba(24,36,51,0.08)] backdrop-blur">
+            <div class="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+              <div class="space-y-3">
+                <div class="flex flex-wrap gap-2 text-xs font-semibold tracking-[0.16em] text-[var(--muted)] uppercase">
+                  <span class="rounded-full border border-[var(--line)] bg-white/70 px-3 py-1">
+                    base {analysis.analyzedPr.baseRef}
+                  </span>
+                  <span class="rounded-full border border-[var(--line)] bg-white/70 px-3 py-1">
+                    head {analysis.analyzedPr.headRef}
+                  </span>
+                  <span class="rounded-full border border-[var(--line)] bg-white/70 px-3 py-1">
+                    {analysis.stats.totalCommits} commits inspected
+                  </span>
+                </div>
+                <div>
+                  <a class="text-sm text-[var(--accent)] underline-offset-4 hover:underline" href={analysis.analyzedPr.url} target="_blank" rel="noreferrer">
+                    Open original PR on GitHub
+                  </a>
+                  <h2 class="mt-2 font-[var(--font-display)] text-3xl">{analysis.analyzedPr.title}</h2>
+                </div>
+              </div>
+              <div class="grid gap-3 sm:grid-cols-3">
+                <div class="rounded-[1.5rem] border border-[var(--line)] bg-white/75 px-4 py-3">
+                  <div class="text-xs font-semibold tracking-[0.14em] text-[var(--muted)] uppercase">Included PRs</div>
+                  <div class="mt-2 text-3xl font-semibold">{analysis.stats.includedPrCount}</div>
+                </div>
+                <div class="rounded-[1.5rem] border border-[var(--line)] bg-white/75 px-4 py-3">
+                  <div class="text-xs font-semibold tracking-[0.14em] text-[var(--muted)] uppercase">Orphans</div>
+                  <div class="mt-2 text-3xl font-semibold">{analysis.stats.orphanCount}</div>
+                </div>
+                <div class="rounded-[1.5rem] border border-[var(--line)] bg-white/75 px-4 py-3">
+                  <div class="text-xs font-semibold tracking-[0.14em] text-[var(--muted)] uppercase">Ambiguous</div>
+                  <div class="mt-2 text-3xl font-semibold">{analysis.stats.ambiguousCount}</div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {
+            analysis.warnings.length > 0 ? (
+              <section class="rounded-[2rem] border border-[var(--line)] bg-white/70 p-6 shadow-[0_20px_50px_rgba(24,36,51,0.06)]">
+                <h3 class="font-[var(--font-display)] text-2xl">Limitations and signals</h3>
+                <div class="mt-4 grid gap-3">
+                  {
+                    analysis.warnings.map((warning) => (
+                      <div class="rounded-[1.25rem] border border-[var(--line)] bg-[var(--panel-strong)] p-4">
+                        <div class="flex items-center gap-3">
+                          <span
+                            class:list={[
+                              "rounded-full px-3 py-1 text-[11px] font-semibold tracking-[0.14em] uppercase",
+                              warning.level === "warning"
+                                ? "bg-[var(--danger-soft)] text-[var(--danger)]"
+                                : "bg-teal-50 text-teal-800",
+                            ]}
+                          >
+                            {warning.level}
+                          </span>
+                          <strong>{warning.title}</strong>
+                        </div>
+                        <p class="mt-2 text-sm leading-7 text-[var(--muted)]">{warning.detail}</p>
+                      </div>
+                    ))
+                  }
+                </div>
+              </section>
+            ) : null
+          }
+
+          <section class="rounded-[2rem] border border-[var(--line)] bg-[var(--panel)] p-6 shadow-[0_25px_70px_rgba(24,36,51,0.08)]">
+            <div class="mb-5 flex items-center justify-between">
+              <h3 class="font-[var(--font-display)] text-2xl">Included source PRs</h3>
+              <span class="text-sm text-[var(--muted)]">Best-effort grouping by commit origin</span>
+            </div>
+
+            {
+              analysis.includedPrs.length > 0 ? (
+                <div class="space-y-4">
+                  {
+                    analysis.includedPrs.map((group) => (
+                      <article class="rounded-[1.5rem] border border-[var(--line)] bg-white/75 p-5">
+                        <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                          <div>
+                            <div class="flex flex-wrap items-center gap-2 text-sm">
+                              <a class="font-semibold text-[var(--accent)] underline-offset-4 hover:underline" href={group.pr.url} target="_blank" rel="noreferrer">
+                                #{group.pr.number}
+                              </a>
+                              <span class="text-[var(--muted)]">{group.pr.authorLogin ?? "unknown author"}</span>
+                              <span
+                                class:list={[
+                                  "rounded-full px-3 py-1 text-[11px] font-semibold tracking-[0.14em] uppercase",
+                                  group.confidence === "high"
+                                    ? "bg-teal-50 text-teal-800"
+                                    : group.confidence === "medium"
+                                      ? "bg-amber-50 text-amber-800"
+                                      : "bg-rose-50 text-rose-800",
+                                ]}
+                              >
+                                {group.confidence} confidence
+                              </span>
+                            </div>
+                            <h4 class="mt-2 text-xl font-semibold">{group.pr.title}</h4>
+                            <p class="mt-2 text-sm leading-7 text-[var(--muted)]">{group.reason}</p>
+                          </div>
+                          <div class="rounded-[1.25rem] border border-[var(--line)] bg-[var(--panel-strong)] px-4 py-3 text-sm">
+                            <div>{group.commits.length} commits</div>
+                            <div class="text-[var(--muted)]">base {group.pr.baseRef}</div>
+                          </div>
+                        </div>
+                        <div class="mt-4 overflow-hidden rounded-[1rem] border border-[var(--line)]">
+                          <table class="min-w-full border-collapse text-left text-sm">
+                            <thead class="bg-slate-900/5 text-[var(--muted)]">
+                              <tr>
+                                <th class="px-4 py-3 font-semibold">Commit</th>
+                                <th class="px-4 py-3 font-semibold">Author</th>
+                                <th class="px-4 py-3 font-semibold">Date</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {
+                                group.commits.map((commit) => (
+                                  <tr class="border-t border-[var(--line)] bg-white/70">
+                                    <td class="px-4 py-3">
+                                      <a class="font-mono text-[var(--accent)] underline-offset-4 hover:underline" href={commit.url} target="_blank" rel="noreferrer">
+                                        {commit.shortSha}
+                                      </a>
+                                      <div class="mt-1 text-[var(--text)]">{commit.messageHeadline}</div>
+                                    </td>
+                                    <td class="px-4 py-3 text-[var(--muted)]">
+                                      {commit.authorLogin ?? commit.authorName ?? "unknown"}
+                                    </td>
+                                    <td class="px-4 py-3 text-[var(--muted)]">
+                                      {commit.committedAt ? new Date(commit.committedAt).toLocaleString("en-GB") : "unknown"}
+                                    </td>
+                                  </tr>
+                                ))
+                              }
+                            </tbody>
+                          </table>
+                        </div>
+                      </article>
+                    ))
+                  }
+                </div>
+              ) : (
+                <p class="rounded-[1.5rem] border border-[var(--line)] bg-white/75 px-5 py-4 text-sm text-[var(--muted)]">
+                  No source PRs could be grouped from the commits in this pull request.
+                </p>
+              )
+            }
+          </section>
+
+          <section class="grid gap-6 lg:grid-cols-2">
+            <article class="rounded-[2rem] border border-[var(--line)] bg-[var(--panel)] p-6 shadow-[0_20px_50px_rgba(24,36,51,0.06)]">
+              <h3 class="font-[var(--font-display)] text-2xl">Orphan commits</h3>
+              <div class="mt-4 space-y-3">
+                {
+                  analysis.orphanCommits.length > 0 ? (
+                    analysis.orphanCommits.map((commit) => (
+                      <div class="rounded-[1.25rem] border border-[var(--line)] bg-white/75 p-4">
+                        <div class="flex items-center gap-3">
+                          <a class="font-mono text-[var(--accent)] underline-offset-4 hover:underline" href={commit.url} target="_blank" rel="noreferrer">
+                            {commit.shortSha}
+                          </a>
+                          <span class="text-sm text-[var(--muted)]">{commit.authorLogin ?? commit.authorName ?? "unknown"}</span>
+                        </div>
+                        <div class="mt-2 font-medium">{commit.messageHeadline}</div>
+                        <p class="mt-2 text-sm leading-7 text-[var(--muted)]">{commit.reason}</p>
+                      </div>
+                    ))
+                  ) : (
+                    <p class="rounded-[1.25rem] border border-[var(--line)] bg-white/75 px-4 py-3 text-sm text-[var(--muted)]">
+                      No orphan commits detected.
+                    </p>
+                  )
+                }
+              </div>
+            </article>
+
+            <article class="rounded-[2rem] border border-[var(--line)] bg-[var(--panel)] p-6 shadow-[0_20px_50px_rgba(24,36,51,0.06)]">
+              <h3 class="font-[var(--font-display)] text-2xl">Ambiguous commits</h3>
+              <div class="mt-4 space-y-3">
+                {
+                  analysis.ambiguousCommits.length > 0 ? (
+                    analysis.ambiguousCommits.map((commit) => (
+                      <div class="rounded-[1.25rem] border border-[var(--line)] bg-white/75 p-4">
+                        <div class="flex items-center gap-3">
+                          <a class="font-mono text-[var(--accent)] underline-offset-4 hover:underline" href={commit.url} target="_blank" rel="noreferrer">
+                            {commit.shortSha}
+                          </a>
+                          <span class="text-sm text-[var(--muted)]">{commit.authorLogin ?? commit.authorName ?? "unknown"}</span>
+                        </div>
+                        <div class="mt-2 font-medium">{commit.messageHeadline}</div>
+                        <p class="mt-2 text-sm leading-7 text-[var(--muted)]">{commit.reason}</p>
+                        <div class="mt-3 flex flex-wrap gap-2">
+                          {
+                            commit.candidatePrs.map((candidate) => (
+                              <a
+                                class="rounded-full border border-[var(--line)] bg-[var(--panel-strong)] px-3 py-1 text-xs font-semibold tracking-[0.12em] text-[var(--muted)] uppercase"
+                                href={candidate.url}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                #{candidate.number} · {candidate.baseRef}
+                              </a>
+                            ))
+                          }
+                        </div>
+                      </div>
+                    ))
+                  ) : (
+                    <p class="rounded-[1.25rem] border border-[var(--line)] bg-white/75 px-4 py-3 text-sm text-[var(--muted)]">
+                      No ambiguous commits detected.
+                    </p>
+                  )
+                }
+              </div>
+            </article>
+          </section>
+        </div>
+      ) : null
+    }
+  </main>
+</MainLayout>
